@@ -25,8 +25,10 @@ Pour vérifier l'installation : `node --version`
 
 Pour chaque fichier du dossier choisi (l'extension est toujours conservée) :
 
-1. **Supprime un préfixe** (F-, D-, T-, spec-…), si une liste de préfixes est fournie. N'importe quel texte convient comme préfixe. Si plusieurs correspondent, le plus long est retenu. Sans liste de préfixes, cette étape est ignorée : les autres règles s'appliquent quand même (Café_v2.txt devient Cafe.txt).
-2. **Met en forme les saisons et épisodes** : - Saison 1 Épisode 5, - Saison 1 Episode 5, - S01E05 et S01E05 deviennent saison 1 ep 5 (le -  qui précède est supprimé, les zéros inutiles aussi : S01E15 donne saison 1 ep 15). Cette étape a lieu avant la coupure au _.
+1. **Supprime un préfixe** (F-, D-, T-, spec-…), si une liste de préfixes est fournie. N'importe quel texte convient comme préfixe. Si plusieurs correspondent, le plus long est retenu. Sans liste de préfixes, cette étape est ignorée : les autres règles s'appliquent quand même (Café_v2.txt devient Cafe.txt).<br>
+1 bis. **Remplace un texte par un autre** (option, une ou plusieurs règles « ancien => nouveau », sans tenir compte de la casse ; le côté droit peut être vide pour supprimer le texte). Les règles s'appliquent dans l'ordre, avant la coupure au `_`.
+2. **Met en forme les saisons et épisodes** : - Saison 1 Épisode 5, - Saison 1 Episode 5, - S01E05 et S01E05 deviennent saison 1 ep 5 (le -  qui précède est supprimé, les zéros inutiles aussi : S01E15 donne saison 1 ep 15). Cette étape a lieu avant la coupure au _.<br>
+2 bis. **Supprime le dernier `-` et tout ce qui le suit** (option, désactivée par défaut) : `Film - Bonus - HD.mkv` devient `Film - Bonus.mkv`. Attention : `Spider-Man.mkv` devient `Spider.mkv`. Le `-` est supprimé aussi, ainsi que les espaces qui le précèdent.
 3. **Supprime tout ce qui suit le premier `_`** (le `_` est supprimé aussi).
 4. **Supprime les points de suspension** (`...` ou `…`) suivis d'un espace (ou placés en fin de nom) : seul l'espace est conservé (`Titre... suite.mkv` devient `Titre suite.mkv`).
 5. **Retire les accents** : `é è ê ë à â ù û ô î ï` deviennent `e e e e a a u u o i i`, `ç` devient `c`, `œ` devient `oe`, `æ` devient `ae`.
@@ -48,37 +50,42 @@ Pour chaque fichier du dossier choisi (l'extension est toujours conservée) :
 | `Serie - Saison 1 Episode 5.mkv` | `Serie saison 1 ep 5.mkv` |
 | `Serie - S01E05.mkv` | `Serie saison 1 ep 5.mkv` |
 | `Serie S01E15.mkv` | `Serie saison 1 ep 15.mkv` |
+| `Serie S01 E15.mkv` | `Serie saison 1 ep 15.mkv` |
 | `Titre... suite.mkv` | `Titre suite.mkv` |
+| `Film vostfr.mkv` (remplacer `vostfr => VF`) | `Film VF.mkv` |
+| `Film - Bonus - HD.mkv` (option dernier `-`) | `Film - Bonus.mkv` |
 
 ## Utilisation
-
+ 
 ### Version avec interface
-
+ 
 ```
 node renommer-gui.js
 ```
-
+ 
 Une page s'ouvre dans le navigateur (`http://localhost:3210`). Si ce n'est pas le cas, ouvrez cette adresse manuellement.
-
+ 
 1. Choisissez le dossier (chemin collé ou bouton « Parcourir… »).
 2. Saisissez éventuellement les préfixes à enlever, séparés par des virgules (`F-, D-, T-, spec-`). Champ vide = aucun préfixe enlevé.
-3. Choisissez le mode si le nom existe déjà : supprimer le plus gros (défaut) ou garder le plus gros.
-4. Cliquez sur **Aperçu** pour voir ce qui sera fait, sans rien modifier.
-5. Cliquez sur **Appliquer les changements** et confirmez.
-6. Cliquez sur **Exporter le résultat en Excel (.xlsx)** pour télécharger le résultat du traitement (voir plus bas).
-
+3. Saisissez éventuellement un remplacement de texte (champ « Texte à remplacer » et champ « Remplacer par » ; 2e champ vide = suppression du texte) et cochez, si besoin, « Après saison N ep N : supprimer le dernier - et tout ce qui le suit ».
+4. Choisissez le mode si le nom existe déjà : supprimer le plus gros (défaut) ou garder le plus gros.
+5. Cliquez sur **Aperçu** pour voir ce qui sera fait, sans rien modifier.
+6. Cliquez sur **Appliquer les changements** et confirmez.
+7. Cliquez sur **Exporter le résultat en Excel (.xlsx)** pour télécharger le résultat du traitement (voir plus bas).
 Le bouton **Lister les fichiers du dossier** affiche, sans rien modifier, les fichiers présents dans le dossier (nom, taille, date de modification) avec leur nombre et leur taille totale. Le bouton **Exporter la liste en Excel (.xlsx)** de cette liste la télécharge. Les sous-dossiers ne sont pas listés.
-
+ 
 Pour arrêter l'outil : `Ctrl+C` dans le terminal.
-
+ 
 Le serveur n'écoute que sur `127.0.0.1` : il n'est pas accessible depuis le réseau.
-
+ 
 ### Version ligne de commande
-
+ 
 ```
 node renommer.js <dossier>                                    # simulation, rien n'est modifié
 node renommer.js <dossier> --apply                            # applique les changements
 node renommer.js <dossier> --prefix=F-,D-,T-,spec- --apply    # avec une liste de préfixes
+node renommer.js <dossier> --remplacer="vostfr=>VF" --apply     # remplacer un texte par un autre (option répétable)
+node renommer.js <dossier> --coupe-tiret --apply              # supprimer le dernier - et ce qui suit
 node renommer.js <dossier> --garder=gros --apply              # garder le plus gros en cas de doublon
 node renommer.js <dossier> --xlsx=liste.xlsx                  # exporter le résultat du traitement en Excel
 node renommer.js <dossier> --lister                           # lister les fichiers du dossier (sans rien modifier)
@@ -88,6 +95,8 @@ node renommer.js <dossier> --lister --xlsx=fichiers.xlsx      # ... et exporter 
 | Option | Rôle |
 |---|---|
 | `--prefix=F-,D-,T-,spec-` | Préfixes à enlever (séparés par des virgules). Sans cette option, aucun préfixe n'est enlevé. |
+| `--remplacer="ancien=>nouveau"` | Remplace un texte par un autre dans le nom (sans tenir compte de la casse). Répétable ; `"ancien=>"` supprime le texte. |
+| `--coupe-tiret` | Dans un nom contenant `saison N ep N`, supprime le dernier `-` situé après et tout ce qui le suit. |
 | `--garder=petit` ou `--garder=gros` | En cas de doublon : `petit` (défaut) supprime le plus gros, `gros` supprime le plus petit. |
 | `--xlsx=liste.xlsx` | Écrit la liste dans un fichier Excel (le résultat du traitement, ou la liste des fichiers avec `--lister`). |
 | `--lister` | Affiche les fichiers du dossier (date, taille, nom) sans rien renommer ni supprimer. |

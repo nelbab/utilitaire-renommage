@@ -8,7 +8,12 @@ const path = require('path');
 const zlib = require('zlib');
 
 // ---------- Calcul du nouveau nom ----------
-function nouveauNom(nom, prefixes) {
+/**
+ * opts.remplacements    : [{ de, par }] textes à remplacer par d'autres (sans tenir compte de la casse)
+ * opts.coupeDernierTiret : true = si le nom contient "saison N ep N", supprime le dernier "-" qui le suit et tout ce qui vient après
+ */
+function nouveauNom(nom, prefixes, opts = {}) {
+  const { remplacements = null, coupeDernierTiret = false } = opts || {};
   const ext = path.extname(nom);
   let base = nom.slice(0, nom.length - ext.length);
 
@@ -20,6 +25,15 @@ function nouveauNom(nom, prefixes) {
     if (p) base = base.slice(p.length);
   }
 
+  // 1 bis. remplacements de texte demandés (dans l'ordre de la liste)
+  if (remplacements && remplacements.length) {
+    for (const { de, par } of remplacements) {
+      if (!de) continue;
+      const motif = new RegExp(String(de).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      base = base.replace(motif, () => String(par == null ? '' : par));
+    }
+  }
+
   // 2. saisons / épisodes -> "saison N ep N" (le "- " qui précède est supprimé)
   //   "- Saison 1 Épisode 5", "- Saison 1 Episode 5", "- S01E05", "S01E05" -> "saison 1 ep 5"
   base = base.normalize('NFC')
@@ -28,7 +42,20 @@ function nouveauNom(nom, prefixes) {
       .replace(/(^|\s)(?:-\s*)?[eé]pisode\s*(\d+)/gi,
       (m, avant, s, e) => `${avant}ep ${parseInt(e, 10)}`)
     .replace(/(^|\s)(?:-\s*)?S(\d{1,2})E(\d{1,3})(?!\d)/gi,
+      (m, avant, s, e) => `${avant}saison ${parseInt(s, 10)} ep ${parseInt(e, 10)}`)
+      .replace(/(^|\s)(?:-\s*)?S(\d{1,2}) E(\d{1,3})(?!\d)/gi,
       (m, avant, s, e) => `${avant}saison ${parseInt(s, 10)} ep ${parseInt(e, 10)}`);
+
+  // 2 bis. option : après "saison N ep N", supprime le dernier "-" et tout ce qui le suit
+  if (coupeDernierTiret) {
+    const re = /saison \d+ ep \d+/g;
+    let fin = -1, m;
+    while ((m = re.exec(base))) fin = m.index + m[0].length;
+    if (fin !== -1) {
+      const t = base.lastIndexOf('-');
+      if (t >= fin) base = base.slice(0, t);
+    }
+  }
 
   // 3. tout ce qu'il y a après le 1er "_"
   const idx = base.indexOf('_');
@@ -55,6 +82,8 @@ function nouveauNom(nom, prefixes) {
 // ---------- Traitement d'un dossier ----------
 /**
  * options.prefixes : tableau de préfixes (ou null)
+ * options.remplacements : [{ de, par }] ou null (texte à remplacer par un autre)
+ * options.coupeDernierTiret : true = après "saison N ep N", supprime le dernier "-" et ce qui suit
  * options.apply    : true = exécute, false = simulation
  * options.garder   : 'petit' (défaut) = en cas de doublon, supprime le plus gros
  *                    'gros'           = en cas de doublon, garde le plus gros
@@ -62,7 +91,7 @@ function nouveauNom(nom, prefixes) {
  * Retourne { lignes, stats } ; "lignes" contient TOUS les fichiers du dossier.
  */
 function traiter(folder, options = {}) {
-  const { prefixes = null, apply = false, garder = 'petit' } = options;
+  const { prefixes = null, apply = false, garder = 'petit', remplacements = null, coupeDernierTiret = false } = options;
   const gardeLePlusGros = garder === 'gros';
 
   const etat = new Map();  // nom -> taille (reflète le dossier au fil des opérations)
@@ -81,7 +110,7 @@ function traiter(folder, options = {}) {
 
   for (const nom of [...etat.keys()].sort()) {
     if (!etat.has(nom)) continue; // déjà supprimé pendant le traitement
-    const cible = nouveauNom(nom, prefixes);
+    const cible = nouveauNom(nom, prefixes, { remplacements, coupeDernierTiret });
     if (cible === nom) continue;
 
     const row = rows.get(nom);

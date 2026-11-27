@@ -20,7 +20,9 @@ L'objectif principal est de simplifier le nettoyage de fichiers tout en conserva
 Les principales fonctionnalités sont :
 
 - Suppression de préfixes personnalisables.
+- Remplacements de textes personnalisés, sans distinction de casse.
 - Uniformisation des noms de saisons et d'épisodes.
+- Suppression optionnelle du dernier tiret et du texte qui le suit après une indication de saison et d'épisode.
 - Suppression des suffixes situés après le premier caractère `_`.
 - Nettoyage des points de suspension et des apostrophes.
 - Suppression des accents et normalisation des caractères.
@@ -57,21 +59,80 @@ Cette séparation facilite la maintenance et évite de dupliquer les traitements
 
 La fonction `nouveauNom()` du fichier `renommer-core.js` centralise l'ensemble des règles de transformation.
 
+Elle reçoit des paramètres :
+
+- `nom` : nom initial du fichier.
+- `--prefix=F-,D-,T-,spec-` : liste des préfixes à supprimer.
+- `--remplacer="vostfr=>VF"` : exemple option complémentaire de transformation.
+
+L'extension est isolée dès le début du traitement afin de ne modifier que la partie principale du nom.
+
 Le traitement est effectué par étapes successives :
 
-1. Identification et conservation de l'extension.
-2. Suppression éventuelle d'un préfixe.
+1. Suppression éventuelle d'un préfixe.
+2. Application des remplacements de texte personnalisés.
 3. Uniformisation des indications de saisons et d'épisodes.
-4. Suppression de la partie située après le premier `_`.
-5. Nettoyage des points de suspension.
-6. Remplacement des caractères accentués.
-7. Remplacement des apostrophes et normalisation des espaces.
+4. Suppression optionnelle du texte situé après le dernier tiret suivant l'indication de saison et d'épisode.
+5. Suppression de la partie située après le premier `_`.
+6. Nettoyage des points de suspension.
+7. Remplacement des caractères accentués.
+8. Remplacement des apostrophes et normalisation des espaces.
 
 L'ordre des opérations est important : certaines transformations doivent être effectuées avant d'autres pour préserver les informations utiles du nom d'origine.
 
-**Exemple de code – Normalisation des saisons et épisodes**
+### 4.2. Remplacements de textes personnalisés
+
+Une nouvelle possibilité permet de définir une liste de remplacements sous la forme de couples `{ de, par }`.
+
+Chaque remplacement est appliqué successivement au nom du fichier, sans tenir compte de la casse.
+
+**Exemple de code – Application des remplacements**
 
 Fichier : `renommer-core.js`, fonction `nouveauNom()`.
+
+```javascript
+if (remplacements && remplacements.length) {
+  for (const { de, par } of remplacements) {
+    if (!de) continue;
+
+    const motif = new RegExp(
+      String(de).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      'gi'
+    );
+
+    base = base.replace(
+      motif,
+      () => String(par == null ? '' : par)
+    );
+  }
+}
+```
+
+Cette technique repose sur plusieurs mécanismes :
+
+- Une boucle `for...of` parcourt les remplacements dans l'ordre défini.
+- Une expression régulière est construite à partir du texte recherché.
+- Les caractères spéciaux des expressions régulières sont échappés pour que la recherche porte sur un texte littéral.
+- Le modificateur `i` rend la recherche insensible à la casse.
+- Le modificateur `g` permet de remplacer toutes les occurrences.
+- Une fonction de remplacement permet de gérer correctement les valeurs de substitution.
+
+Les remplacements sont donc appliqués successivement. Le résultat d'un remplacement peut être pris en compte par les suivants.
+
+Cette fonctionnalité apporte davantage de souplesse sans multiplier les règles spécifiques dans le cœur métier.
+
+### 4.3. Normalisation des saisons et épisodes
+
+Le programme reconnaît plusieurs formats d'écriture pour les saisons et les épisodes :
+
+- `S01E05`
+- `S01 E05`
+- `Saison 1 Épisode 5`
+- `Saison 1 Episode 5`
+
+Ces différentes représentations sont converties vers un format commun : `saison 1 ep 5`.
+
+**Exemple de code – Reconnaissance des formats**
 
 ```javascript
 base = base.normalize('NFC')
@@ -83,29 +144,74 @@ base = base.normalize('NFC')
       `${avant}ep ${parseInt(e, 10)}`)
   .replace(/(^|\s)(?:-\s*)?S(\d{1,2})E(\d{1,3})(?!\d)/gi,
     (m, avant, s, e) =>
+      `${avant}saison ${parseInt(s, 10)} ep ${parseInt(e, 10)}`)
+  .replace(/(^|\s)(?:-\s*)?S(\d{1,2}) E(\d{1,3})(?!\d)/gi,
+    (m, avant, s, e) =>
       `${avant}saison ${parseInt(s, 10)} ep ${parseInt(e, 10)}`);
 ```
 
 Cet extrait illustre plusieurs techniques JavaScript :
 
-- `normalize('NFC')` harmonise la représentation Unicode des caractères avant leur traitement.
-- Les expressions régulières permettent de reconnaître plusieurs formats d'écriture.
-- Les indicateurs `gi` rendent les recherches insensibles à la casse et applicables à l'ensemble de la chaîne.
-- Les fonctions de remplacement permettent de reconstruire le texte à partir des groupes capturés.
-- `parseInt()` supprime les zéros non significatifs des numéros de saison et d'épisode.
+- `normalize('NFC')` harmonise la représentation Unicode des caractères.
+- Les expressions régulières permettent de reconnaître plusieurs formats.
+- Les groupes capturés permettent de récupérer les numéros de saison et d'épisode.
+- `parseInt()` élimine les zéros non significatifs.
+- Les fonctions de remplacement reconstruisent le nom dans le format souhaité.
 
-**Exemple :**
+**Exemples :**
 
 | Nom initial | Nom normalisé |
 |---|---|
 | `Serie - Saison 1 Épisode 05.mkv` | `Serie saison 1 ep 5.mkv` |
 | `Serie - S01E15.mkv` | `Serie saison 1 ep 15.mkv` |
+| `Serie - S01 E05.mkv` | `Serie saison 1 ep 5.mkv` |
 
-La normalisation des accents utilise ensuite `normalize('NFD')`, qui décompose les caractères accentués, puis une expression régulière supprime les signes diacritiques.
+### 4.4. Coupe optionnelle après le dernier tiret
+
+Une nouvelle option, `coupeDernierTiret`, permet de supprimer une partie supplémentaire du nom après la reconnaissance d'une saison et d'un épisode.
+
+Lorsque cette option est activée, le programme repère la dernière indication de saison et d'épisode, puis recherche le dernier tiret situé après cette indication.
+
+Tout le texte à partir de ce tiret est supprimé.
+
+**Exemple de code – Détermination de la position de coupe**
+
+```javascript
+if (coupeDernierTiret) {
+  const re = /saison \d+ ep \d+/g;
+  let fin = -1, m;
+
+  while ((m = re.exec(base))) {
+    fin = m.index + m[0].length;
+  }
+
+  if (fin !== -1) {
+    const t = base.lastIndexOf('-');
+
+    if (t >= fin) {
+      base = base.slice(0, t);
+    }
+  }
+}
+```
+
+Le traitement utilise une expression régulière pour retrouver la dernière indication de saison et d'épisode.
+
+La méthode `lastIndexOf()` permet ensuite de localiser le dernier tiret. La comparaison des positions garantit que la coupe ne se fait qu'après l'indication reconnue.
+
+Cette option permet de traiter des noms comportant des informations supplémentaires après le numéro d'épisode, sans modifier systématiquement ces noms lorsque l'option n'est pas activée.
+
+### 4.5. Gestion des accents et des caractères
+
+La normalisation des accents utilise la décomposition Unicode `NFD`, suivie de la suppression des signes diacritiques.
+
+Les caractères qui nécessitent un traitement particulier, comme `œ` et `æ`, sont remplacés explicitement.
+
+Les apostrophes sont ensuite transformées en espaces et les espaces successifs sont regroupés.
 
 Une dernière vérification empêche la création d'un nom vide : si toutes les transformations ont supprimé le contenu du nom, le nom d'origine est conservé.
 
-### 4.2. Gestion des doublons avec les collections Map
+### 4.6. Gestion des doublons avec les collections Map
 
 Lors du traitement d'un dossier, il est nécessaire de suivre l'état des fichiers au fur et à mesure des opérations.
 
@@ -116,8 +222,6 @@ Pour cela, le projet utilise plusieurs objets `Map` :
 - `rows` : conserve les informations du rapport pour chaque fichier d'origine.
 
 **Exemple de code – Initialisation de l'état du traitement**
-
-Fichier : `renommer-core.js`, fonction `traiter()`.
 
 ```javascript
 const etat = new Map();
@@ -144,11 +248,11 @@ for (const e of fs.readdirSync(folder, { withFileTypes: true })) {
 
 L'utilisation de `Map` permet de conserver une structure de données associant directement chaque fichier à ses caractéristiques.
 
-Ces collections sont ensuite mises à jour à chaque renommage ou suppression. Elles représentent ainsi l'état théorique du dossier pendant toute la durée du traitement.
+Ces collections sont mises à jour à chaque renommage ou suppression. Elles représentent ainsi l'état théorique du dossier pendant toute la durée du traitement.
 
 Cette approche est particulièrement utile pour détecter les collisions entre plusieurs fichiers, y compris lorsque des opérations précédentes ont déjà modifié les noms.
 
-### 4.3. Détection et résolution des doublons
+### 4.7. Détection et résolution des doublons
 
 Avant de renommer un fichier, le programme vérifie si le nom cible existe déjà.
 
@@ -180,9 +284,9 @@ Cette condition applique une règle de décision en deux temps :
 1. Comparaison des tailles, selon le mode sélectionné.
 2. Si les tailles sont identiques, comparaison des dates de modification.
 
-La règle est centralisée dans le cœur métier afin de garantir le même comportement depuis l'interface web et la ligne de commande.
+La règle est centralisée dans le cœur métier afin de garantir le même comportement depuis les différentes interfaces.
 
-### 4.4. Séparation entre simulation et exécution réelle
+### 4.8. Séparation entre simulation et exécution réelle
 
 Une précaution importante du projet consiste à distinguer la simulation du traitement de son application effective.
 
@@ -211,7 +315,7 @@ La simulation utilise les mêmes règles de décision que l'exécution réelle. 
 
 Cette séparation permet de présenter un aperçu avant toute modification et de limiter les erreurs de manipulation.
 
-Les suppressions étant définitives, l'application recommande également de réaliser une copie du dossier avant le premier traitement.
+Les suppressions étant définitives, il est recommandé de réaliser une copie du dossier avant le premier traitement.
 
 ## 5. 🖥️ Interface web et communication HTTP
 
@@ -343,9 +447,11 @@ Plusieurs choix ont guidé la conception de cet utilitaire.
 | Séparation du cœur métier | Mutualisation des règles entre interface web et CLI |
 | HTML, CSS et JavaScript natifs | Interface légère, sans framework supplémentaire |
 | Collections `Map` | Suivi de l'état des fichiers pendant le traitement |
+| Expressions régulières | Reconnaissance et transformation de formats de noms variés |
+| Options de remplacement | Adaptation des règles de nettoyage aux besoins de l'utilisateur |
 | Simulation avant application | Contrôle des opérations avant modification réelle |
 | Génération OOXML manuelle | Production de fichiers Excel sans bibliothèque spécialisée |
-| API HTTP locale | Communication simple entre l'interface et le serveur |
+| API HTTP locale | Communication entre l'interface et le serveur |
 
 L'ensemble privilégie la simplicité de déploiement, l'autonomie de l'application et la maîtrise des opérations réalisées sur les fichiers.
 
@@ -353,6 +459,7 @@ L'ensemble privilégie la simplicité de déploiement, l'autonomie de l'applicat
 
 L'architecture actuelle permet d'envisager plusieurs améliorations :
 
+- Ajout suivant mes besoins.
 - Ajout de règles de normalisation personnalisables.
 - Possibilité de traiter récursivement les sous-dossiers.
 - Ajout d'un mécanisme de sauvegarde ou de restauration des opérations.

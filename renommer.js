@@ -13,6 +13,8 @@
  *
  * Options :
  *   --prefix=F-,D-,spec-  préfixes à enlever (séparés par des virgules). Sans option : aucun préfixe enlevé.
+ *   --remplacer="ancien=>nouveau"  remplace un texte par un autre dans le nom (option répétable ; "nouveau" peut être vide)
+ *   --coupe-tiret         après "saison N ep N", supprime le dernier "-" et tout ce qui le suit
  *   --garder=petit|gros   si le nom cible existe déjà :
  *                           petit (défaut) = supprime le fichier le plus gros
  *                           gros           = garde le plus gros (supprime le plus petit)
@@ -29,6 +31,17 @@ const { traiter, libelle, genererXlsx, listerFichiers, genererXlsxListe } = requ
 
 const args = process.argv.slice(2);
 const opt = (nom) => { const a = args.find((x) => x.startsWith(`--${nom}=`)); return a ? a.slice(nom.length + 3) : null; };
+
+const optMulti = (nom) => args.filter((x) => x.startsWith(`--${nom}=`)).map((x) => x.slice(nom.length + 3));
+const remplacements = optMulti('remplacer').map((r) => {
+  const i = r.indexOf('=>');
+  return i === -1 ? null : { de: r.slice(0, i), par: r.slice(i + 2) };
+});
+if (remplacements.includes(null)) {
+  console.error('--remplacer doit avoir la forme --remplacer="ancien=>nouveau".');
+  process.exit(1);
+}
+const coupeDernierTiret = args.includes('--coupe-tiret');
 
 const apply = args.includes('--apply');
 const lister = args.includes('--lister');
@@ -63,7 +76,7 @@ if (lister) {
 }
 
 console.log(apply ? '=== MODE APPLICATION ===' : '=== SIMULATION (ajoutez --apply pour exécuter) ===');
-const { lignes, stats } = traiter(folder, { prefixes, apply, garder });
+const { lignes, stats } = traiter(folder, { prefixes, apply, garder, remplacements, coupeDernierTiret });
 
 for (const l of lignes) {
   if (l.type === 'unchanged') continue;

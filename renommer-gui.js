@@ -44,6 +44,7 @@ const HTML = `<!doctype html>
   .card { background:#fff; border:1px solid #d9dce3; border-radius:10px; padding:16px; margin-bottom:16px; }
   label { display:block; font-weight:600; margin-bottom:6px; font-size:14px; }
   .info { color:#6b7280; font-size:13px; margin-top:4px; }
+  textarea { width:100%; padding:9px 10px; border:1px solid #d9dce3; border-radius:6px; font-size:14px; font-family:inherit; }
   input[type=text] { width:100%; padding:9px 10px; border:1px solid #d9dce3; border-radius:6px; font-size:14px; }
   .row { display:flex; gap:8px; }
   button { padding:9px 16px; border-radius:6px; border:1px solid #d9dce3; background:#fff; cursor:pointer; font-size:14px; }
@@ -93,7 +94,20 @@ Renommeur de fichiers
     <div style="margin-top:14px">
       <label class="t" for="prefix">Préfixes à enlever (séparés par des virgules)</label>
       <input type="text" id="prefix" placeholder="F-, D-, T-, spec-">
-      <div class="info">Laisser vide = aucun préfixe enlevé (Supprime tout ce qui suit le premier « _ », les accents et les apostrophes, les points de suspension, ainsi que le nommage des saisons et des épisodes sont traités).</div>
+      <div class="info">Laisser vide = aucun préfixe enlevé (seuls le « _ », les accents et les apostrophes sont traités).</div>
+    </div>
+
+    <div style="margin-top:14px">
+      <label class="t">Remplacer un texte par un autre dans le nom</label>
+      <div class="row">
+        <input type="text" id="remplacerDe" placeholder="Texte à remplacer (ex. vostfr)" aria-label="Texte à remplacer">
+        <input type="text" id="remplacerPar" placeholder="Remplacer par (vide = supprimer) ou texte" aria-label="Remplacer par">
+      </div>
+      <div class="info">Sans tenir compte de la casse. Laisser le 2e champ vide supprime le texte du 1er champ.</div>
+    </div>
+
+    <div style="margin-top:14px">
+      <label><input type="checkbox" id="coupeTiret"> Après « saison N ep N » : supprimer le dernier « - » et tout ce qui le suit</label>
     </div>
 
     <div style="margin-top:14px" class="radios">
@@ -158,6 +172,10 @@ function prefixes() {
   const v = $('prefix').value.trim();
   return v ? v.split(',').map((s) => s.trim()).filter(Boolean) : null;
 }
+function remplacements() {
+  const de = $('remplacerDe').value;
+  return de ? [{ de, par: $('remplacerPar').value }] : [];
+}
 function garder() { return document.querySelector('input[name=garder]:checked').value; }
 
 async function ouvrirNavigateur(p) {
@@ -192,11 +210,13 @@ async function lancer(apply) {
   const folder = $('folder').value.trim();
   if (!folder) { $('err').textContent = 'Indiquez un dossier.'; return; }
   try {
-    const res = await api('/api/run', { folder, prefixes: prefixes(), garder: garder(), apply });
+    const res = await api('/api/run', { folder, prefixes: prefixes(), remplacements: remplacements(), coupeDernierTiret: $('coupeTiret').checked, garder: garder(), apply });
     const s = res.stats;
     const labels = apply ? L_APPLY : L_PREVIEW;
     const modifs = res.lignes.filter((l) => l.type !== 'unchanged');
+    $('listCard').style.display = 'none'; // un seul panneau à la fois : sinon le résultat passe sous la liste, hors écran
     $('resultCard').style.display = 'block';
+    $('resultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('resume').textContent = (apply ? 'Terminé : ' : 'Aperçu : ') +
       s.renommes + ' renommé(s), ' + s.supprimes + ' supprimé(s), ' + s.conflits + ' conflit(s), ' +
       s.inchanges + ' inchangé(s), ' + s.erreurs + ' erreur(s)';
@@ -217,7 +237,10 @@ async function lister() {
   try {
     const res = await api('/api/files', { folder });
     const total = res.fichiers.reduce((t, f) => t + f.taille, 0);
+    $('resultCard').style.display = 'none';
+    invalider(); // l'aperçu n'est plus affiché : il faut le relancer avant d'appliquer
     $('listCard').style.display = 'block';
+    $('listCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('listResume').textContent = res.fichiers.length + ' fichier(s) — ' + total.toLocaleString('fr-FR') + ' octets au total';
     $('listRows').innerHTML = res.fichiers.map((f) =>
       '<tr><td>' + esc(f.nom) + '</td><td class="num">' + f.taille.toLocaleString('fr-FR') + '</td><td>' + esc(f.modifie) + '</td></tr>').join('') ||
@@ -237,7 +260,8 @@ $('btnApply').onclick = () => {
   if (confirm(msg)) lancer(true);
 };
 $('btnXlsx').onclick = () => { window.location = '/api/export.xlsx'; };
-['folder', 'prefix'].forEach((id) => $(id).addEventListener('input', invalider));
+['folder', 'prefix', 'remplacerDe', 'remplacerPar'].forEach((id) => $(id).addEventListener('input', invalider));
+$('coupeTiret').addEventListener('change', invalider);
 document.querySelectorAll('input[name=garder]').forEach((r) => r.addEventListener('change', invalider));
 </script>
 </body>
@@ -274,13 +298,17 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, listerDossiers(url.searchParams.get('path')));
     }
     if (req.method === 'POST' && url.pathname === '/api/run') {
-      const { folder, prefixes, garder, apply } = await lireCorps(req);
+      const { folder, prefixes, garder, apply, remplacements, coupeDernierTiret } = await lireCorps(req);
       if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
         return json(res, 400, { error: 'Dossier introuvable : ' + folder });
       }
       const resultat = traiter(folder, {
         prefixes: Array.isArray(prefixes) ? prefixes : null,
         garder: garder === 'gros' ? 'gros' : 'petit',
+        remplacements: Array.isArray(remplacements)
+          ? remplacements.filter((r) => r && typeof r.de === 'string' && r.de).map((r) => ({ de: r.de, par: String(r.par || '') }))
+          : null,
+        coupeDernierTiret: !!coupeDernierTiret,
         apply: !!apply,
       });
       dernier = { folder: path.resolve(folder), apply: !!apply, lignes: resultat.lignes };
@@ -327,7 +355,8 @@ server.on('error', (e) => {
   process.exit(1);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT
+  , '127.0.0.1', () => {
   const adresse = `http://localhost:${PORT}`;
   console.log(`Renommeur lancé : ${adresse}  (Ctrl+C pour arrêter)`);
   const cmd = process.platform === 'win32' ? `start "" ${adresse}`
